@@ -1,0 +1,157 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly, so a newly published advisory against a dependency surfaces even
+    # when nobody has pushed. Monday 06:23 UTC — off the hour to avoid the
+    # scheduling stampede GitHub warns about, and off the sibling packages' slots.
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Known vulnerabilities in the dependency tree: this catches advisories
+  # published after the lock file was written. (roave/security-advisories is
+  # gone: it also flags the PHP version pinned in config.platform, which broke
+  # every resolution without a lock file. The harness runs composer audit too.)
+  # ---------------------------------------------------------------------------
+  dependencies:
+    name: Dependency advisories
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+
+      # A library does not commit its lock file: audit what a fresh install resolves today.
+      - name: Resolve the dependencies
+        run: composer update --no-interaction --no-progress --no-scripts
+
+      - name: Audit them
+        run: composer audit --abandoned=report
+
+  # ---------------------------------------------------------------------------
+  # Invariants specific to this library. A linter models none of these, and each
+  # one is a way the library would stop being usable by its hosts without
+  # anything looking broken.
+  # ---------------------------------------------------------------------------
+  invariants:
+    name: Library invariants
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The public hooks and query variables must keep their names
+        run: |
+          # Themes and plugins hang on these: a rename is a breaking change that
+          # no test of the library itself would notice.
+          failed=0
+
+          for name in \
+            ai_visibility_llms_txt ai_visibility_llms_full_txt ai_visibility_ai_txt \
+            ai_visibility_identity_json ai_visibility_markdown_meta \
+            ai_visibility_markdown_before_content ai_visibility_markdown_content \
+            "'ai_visibility_markdown'" ai_visibility_file ai_visibility_discovery
+          do
+            if ! grep -rqF "$name" src/; then
+              echo "::error::${name} no longer appears in src/: a public hook or query variable was renamed or removed"
+              failed=1
+            fi
+          done
+
+          exit $failed
+
+      - name: No framework, no assumption about where WordPress lives
+        run: |
+          # The library must run on a classic WordPress, on Bedrock and on Pollora.
+          failed=0
+
+          if grep -rnE 'Illuminate\\|Laravel\\|Pollora\\(Framework|Hook)\\' src/; then
+            echo '::error::src/ references a framework'
+            failed=1
+          fi
+
+          if grep -rnE "WP_CONTENT_DIR|WP_PLUGIN_DIR|ABSPATH *\.|'/wp-content|\"/wp-content" src/; then
+            echo '::error::src/ assumes where WordPress or wp-content lives: ask wp_upload_dir(), home_url() or rest_url()'
+            failed=1
+          fi
+
+          # Only PHP may be required: a host brings its own WordPress.
+          if php -r '$r = json_decode(file_get_contents("composer.json"), true)["require"]; exit(array_keys($r) === ["php"] ? 0 : 1);'; then
+            echo 'composer.json requires nothing but PHP.'
+          else
+            echo '::error::composer.json requires more than PHP'
+            failed=1
+          fi
+
+          exit $failed
+
+  # ---------------------------------------------------------------------------
+  # Pattern-based scanning for the things a linter does not model: injection
+  # sinks, dangerous deserialisation, hard-coded secrets.
+  #
+  # Scoped to what actually reaches a site. vendor/ is a generated autoloader,
+  # tests/ never runs inside WordPress.
+  # ---------------------------------------------------------------------------
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Scan
+        run: >
+          semgrep scan
+          --config=p/php
+          --config=p/security-audit
+          --config=p/secrets
+          --error
+          --skip-unknown-extensions
+          --exclude=vendor
+          --exclude=tests
+
+  # ---------------------------------------------------------------------------
+  # Third-party actions are code running with access to the repository. Pinning
+  # is checked so a compromised tag cannot silently change what CI executes.
+  # ---------------------------------------------------------------------------
+  workflow-hygiene:
+    name: Workflow hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Every workflow must declare a permissions block
+        run: |
+          missing=0
+          for file in .github/workflows/*.yml; do
+            if ! grep -q '^permissions:' "$file"; then
+              echo "::error file=$file::no top-level permissions block; defaults to write access"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: No action may be used without a version
+        run: |
+          if grep -rnE 'uses: +[^ ]+@(main|master) *$' .github/workflows/; then
+            echo '::error::an action is pinned to a moving branch'
+            exit 1
+          fi
+          echo 'All actions are pinned to a tag.'

@@ -1,0 +1,40 @@
+# Copyright (C) 2026 AmphiBee
+# This file is distributed under the MIT.
+msgid ""
+msgstr ""
+"Project-Id-Version: Pollora AI Visibility Core 0.1.0\n"
+"Report-Msgid-Bugs-To: https://amphibee.fr\n"
+"POT-Creation-Date: 2026-12-17T22:12:57+01:00\n"
+"PO-Revision-Date: 2026-12-17 12:00+0000\n"
+"Last-Translator: AmphiBee\n"
+"Language-Team: AmphiBee\n"
+"Language: it_IT\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Domain: pollora-ai-visibility-core\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "AI Visibility"
+msgstr "AI Visibility"
+
+msgid "AI discoverability and visibility tools"
+msgstr "Strumenti di scopribilità e visibilità per l'IA"
+
+msgid "Get llms.txt"
+msgstr "Ottieni llms.txt"
+
+msgid "Returns the llms.txt content — a structured index of the site for LLMs"
+msgstr "Restituisce il contenuto di llms.txt — un indice strutturato del sito per gli LLM"
+
+msgid "Regenerate AI files"
+msgstr "Rigenera i file IA"
+
+msgid "Regenerates all AI visibility files (llms.txt, llms-full.txt, ai.txt, identity.json)"
+msgstr "Rigenera tutti i file di visibilità IA (llms.txt, llms-full.txt, ai.txt, identity.json)"
+
+msgid "Get site summary"
+msgstr "Ottieni il riepilogo del sito"
+
+msgid "Returns a structured summary of the site for AI agents"
+msgstr "Restituisce un riepilogo strutturato del sito per gli agenti IA"
